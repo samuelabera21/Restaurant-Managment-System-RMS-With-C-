@@ -265,7 +265,7 @@ partial class MainForm
         lblUserInfo.AutoSize = true;
         lblUserInfo.Font = new Font("Segoe UI", 9.5F);
         lblUserInfo.ForeColor = Color.FromArgb(71, 85, 105);
-        lblUserInfo.Location = new Point(484, 22);
+        lblUserInfo.Location = new Point(593, 17);
         lblUserInfo.Name = "lblUserInfo";
         lblUserInfo.Size = new Size(130, 25);
         lblUserInfo.TabIndex = 1;

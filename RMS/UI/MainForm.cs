@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Drawing;
-using System.Windows.Forms;
 using RMS.Common;
 using RMS.Models;
 using RMS.Services;
@@ -67,7 +63,7 @@ public partial class MainForm : Form
         _store.CurrentUser = null;
         pnlContentHost.Controls.Clear();
         Hide();
-//call the login form here
+        //call the login form here
         using var login = new LoginDialog();
         if (login.ShowDialog() == DialogResult.OK && _store.CurrentUser != null)
         {
