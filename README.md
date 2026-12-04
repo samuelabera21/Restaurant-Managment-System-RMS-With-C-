@@ -3,7 +3,7 @@
 **Course:** Event-Driven Programming  
 **Department:** Software Engineering — Debre Berhan University  
 **Group:** Group 5  
-**Phase:** Phase 1 — C# Windows Forms Desktop Application  
+**Phase:** Phase 2 — WinForms Desktop, ASP.NET Core Web API & SQL Server  
 
 ---
 
@@ -66,5 +66,5 @@ dotnet run --project RMS
 
 ## 6. Project Roadmap
 - **Phase 1 (Completed):** C# Windows Forms Desktop Application with local JSON persistence.
-- **Phase 2 (Upcoming):** ASP.NET Core REST Web API and Relational Database (SQL Server / PostgreSQL).
+- **Phase 2 (Completed):** ASP.NET Core REST Web API and SQL Server persistence (`RMS.Api` & `RMS.Data`).
 - **Phase 3 (Upcoming):** Web Application with Kitchen Display System (KDS) and Manager Web Portal.
