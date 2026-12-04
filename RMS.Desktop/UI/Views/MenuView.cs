@@ -1,10 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
-using System.Drawing;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using RMS.Common;
-using RMS.Models;
 using RMS.Services;
 using MenuItem = RMS.Models.MenuItem;
 
@@ -13,7 +13,8 @@ namespace RMS.UI.Views;
 // Menu catalog view for browsing foods and drinks
 public partial class MenuView : BaseView
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
+    private readonly MenuService _menuService = new();
+    private List<MenuItem> _menuItems = new();
 
     public MenuView()
     {
@@ -23,25 +24,28 @@ public partial class MenuView : BaseView
 
         dgvMenu.CellDoubleClick += dgvMenu_CellDoubleClick;
         cboAvailability.SelectedIndex = 0;
-
-        // Auto reload when menu items are updated
-        _store.OnMenuChanged += () =>
-        {
-            if (!IsDisposed && !Disposing)
-            {
-                if (InvokeRequired) Invoke(ApplyFilters);
-                else ApplyFilters();
-            }
-        };
-
-        ApplyFilters();
     }
 
     // Called when navigating to this view
     public override void OnNavigatedTo(object? parameter = null)
     {
         base.OnNavigatedTo(parameter);
-        ApplyFilters();
+        _ = LoadMenuItemsAsync();
+    }
+
+    // Load menu items from the API
+    private async Task LoadMenuItemsAsync()
+    {
+        try
+        {
+            _menuItems = await _menuService.GetAllMenuItemsAsync();
+            ApplyFilters();
+        }
+        catch (Exception)
+        {
+            MessageBox.Show("Unable to load menu items. Please check the API connection.",
+                "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     // Filter and populate menu items in the table
@@ -52,7 +56,7 @@ public partial class MenuView : BaseView
         var query = txtSearch.Text.Trim();
         var filter = cboAvailability.SelectedItem?.ToString() ?? "All Items";
 
-        var items = _store.MenuItems.Where(i =>
+        var items = _menuItems.Where(i =>
             (filter == "All Items" || (filter == "Available" ? i.IsAvailable : !i.IsAvailable)) &&
             (string.IsNullOrEmpty(query) ||
              i.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
@@ -62,7 +66,12 @@ public partial class MenuView : BaseView
         dgvMenu.Rows.Clear();
         foreach (var item in items)
         {
-            int row = dgvMenu.Rows.Add(item.Name, item.Category, $"{item.Price:N0} ETB", item.IsAvailable ? "Available" : "Unavailable", "View");
+            int row = dgvMenu.Rows.Add(
+                item.Name,
+                item.Category,
+                $"{item.Price:N0} ETB",
+                item.IsAvailable ? "Available" : "Unavailable",
+                "View");
             dgvMenu.Rows[row].Tag = item;
         }
 
@@ -117,6 +126,5 @@ public partial class MenuView : BaseView
 
     private void lblSearch_Click(object sender, EventArgs e)
     {
-
     }
 }

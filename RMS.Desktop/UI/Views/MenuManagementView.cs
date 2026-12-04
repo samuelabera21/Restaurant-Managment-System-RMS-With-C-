@@ -1,9 +1,9 @@
 using System;
-using System.Drawing;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using RMS.Common;
-using RMS.Models;
 using RMS.Services;
 using RMS.UI.Dialogs;
 using RMS.UI.Navigation;
@@ -14,7 +14,8 @@ namespace RMS.UI.Views;
 // Menu management screen: add, edit, and toggle food and drink availability
 public partial class MenuManagementView : BaseView, INavigationAware
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
+    private readonly MenuService _menuService = new();
+    private List<MenuItem> _menuItems = new();
 
     public MenuManagementView() : base()
     {
@@ -32,8 +33,23 @@ public partial class MenuManagementView : BaseView, INavigationAware
         base.OnNavigatedTo(parameter);
         if (DesignMode) return;
 
-        PopulateCategoryFilter();
-        RefreshGrid();
+        _ = LoadMenuItemsAsync();
+    }
+
+    // Fetch all menu items from the API
+    private async Task LoadMenuItemsAsync()
+    {
+        try
+        {
+            _menuItems = await _menuService.GetAllMenuItemsAsync();
+            PopulateCategoryFilter();
+            RefreshGrid();
+        }
+        catch (Exception)
+        {
+            MessageBox.Show("Unable to load menu items. Please check the API connection.",
+                "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     // Populate category dropdown from unique menu categories
@@ -43,7 +59,12 @@ public partial class MenuManagementView : BaseView, INavigationAware
         cboCategoryFilter.Items.Clear();
         cboCategoryFilter.Items.Add("All Categories");
 
-        var categories = _store.MenuItems.Select(m => m.Category).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct().OrderBy(c => c);
+        var categories = _menuItems
+            .Select(m => m.Category)
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Distinct()
+            .OrderBy(c => c);
+
         foreach (var category in categories) cboCategoryFilter.Items.Add(category);
 
         cboCategoryFilter.SelectedIndex = (current != null && cboCategoryFilter.Items.Contains(current))
@@ -60,9 +81,9 @@ public partial class MenuManagementView : BaseView, INavigationAware
         string category = cboCategoryFilter.SelectedItem?.ToString() ?? "All Categories";
         int availIndex = cboAvailabilityFilter.SelectedIndex;
 
-        var items = _store.MenuItems.Where(m =>
-            (string.IsNullOrEmpty(query) || 
-             m.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || 
+        var items = _menuItems.Where(m =>
+            (string.IsNullOrEmpty(query) ||
+             m.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              m.Category.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              m.Id.ToString().Contains(query)) &&
             (category == "All Categories" || string.Equals(m.Category, category, StringComparison.OrdinalIgnoreCase)) &&
@@ -72,7 +93,12 @@ public partial class MenuManagementView : BaseView, INavigationAware
         dgvMenuItems.Rows.Clear();
         foreach (var item in items)
         {
-            int row = dgvMenuItems.Rows.Add(item.Id.ToString(), item.Name, item.Category, $"{item.Price:N0} ETB", item.IsAvailable ? "Available" : "Unavailable");
+            int row = dgvMenuItems.Rows.Add(
+                item.Id.ToString(),
+                item.Name,
+                item.Category,
+                $"{item.Price:N0} ETB",
+                item.IsAvailable ? "Available" : "Unavailable");
             dgvMenuItems.Rows[row].Tag = item;
         }
 
@@ -98,29 +124,36 @@ public partial class MenuManagementView : BaseView, INavigationAware
     // Double click row to edit item
     private void dgvMenuItems_CellDoubleClick(object? sender, DataGridViewCellEventArgs e)
     {
-        if (e.RowIndex >= 0) EditSelectedItem();
+        if (e.RowIndex >= 0) _ = EditSelectedItemAsync();
     }
 
     // Open dialog to add new menu item
-    private void btnAddItem_Click(object sender, EventArgs e)
+    private async void btnAddItem_Click(object sender, EventArgs e)
     {
         using var dialog = new MenuItemDialog();
         if (dialog.ShowDialog(FindForm()) == DialogResult.OK && dialog.ResultItem != null)
         {
-            _store.AddMenuItem(dialog.ResultItem);
-            PopulateCategoryFilter();
-            RefreshGrid();
+            try
+            {
+                await _menuService.CreateMenuItemAsync(dialog.ResultItem);
+                await LoadMenuItemsAsync();
+            }
+            catch (Exception)
+            {
+                MessageBox.Show("Unable to add menu item. Please check the API connection.",
+                    "Save Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 
     // Edit item button click
     private void btnEditItem_Click(object sender, EventArgs e)
     {
-        EditSelectedItem();
+        _ = EditSelectedItemAsync();
     }
 
     // Open dialog to edit selected menu item
-    private void EditSelectedItem()
+    private async Task EditSelectedItemAsync()
     {
         var item = GetSelectedMenuItem();
         if (item == null) return;
@@ -128,20 +161,36 @@ public partial class MenuManagementView : BaseView, INavigationAware
         using var dialog = new MenuItemDialog(item);
         if (dialog.ShowDialog(FindForm()) == DialogResult.OK && dialog.ResultItem != null)
         {
-            _store.UpdateMenuItem(dialog.ResultItem);
-            PopulateCategoryFilter();
-            RefreshGrid();
+            try
+            {
+                await _menuService.UpdateMenuItemAsync(dialog.ResultItem);
+                await LoadMenuItemsAsync();
+            }
+            catch (Exception)
+            {
+                MessageBox.Show("Unable to update menu item. Please check the API connection.",
+                    "Save Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 
     // Toggle availability status of selected item
-    private void btnToggleStatus_Click(object sender, EventArgs e)
+    private async void btnToggleStatus_Click(object sender, EventArgs e)
     {
         var item = GetSelectedMenuItem();
         if (item == null) return;
 
-        _store.SetMenuItemAvailability(item.Id, !item.IsAvailable);
-        RefreshGrid();
+        try
+        {
+            var updated = new MenuItem(item.Id, item.Name, item.Category, item.Price, !item.IsAvailable);
+            await _menuService.UpdateMenuItemAsync(updated);
+            await LoadMenuItemsAsync();
+        }
+        catch (Exception)
+        {
+            MessageBox.Show("Unable to update availability. Please check the API connection.",
+                "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     // Live search text change event

@@ -1,3 +1,4 @@
+
 using System;
 using System.Drawing;
 using System.Windows.Forms;
@@ -6,10 +7,11 @@ using RMS.Services;
 
 namespace RMS.UI.Dialogs;
 
-// Login dialog: authenticates staff member by numeric ID
+// Login dialog: authenticates staff member through the API
 public partial class LoginDialog : Form
 {
     private readonly RestaurantStore _store = RestaurantStore.Instance;
+    private readonly StaffService _staffService = new();
 
     public StaffMember? AuthenticatedStaff { get; private set; }
 
@@ -18,8 +20,8 @@ public partial class LoginDialog : Form
         InitializeComponent();
     }
 
-    // Validate numeric Staff ID and authenticate with store
-    private void btnLogin_Click(object? sender, EventArgs e)
+    // Validate numeric Staff ID and authenticate through the API
+    private async void btnLogin_Click(object? sender, EventArgs e)
     {
         string input = txtStaffId.Text.Trim();
 
@@ -29,18 +31,26 @@ public partial class LoginDialog : Form
             return;
         }
 
-        var staff = _store.AuthenticateStaff(staffId);
-        if (staff == null)
-        //
+        try
         {
-            ShowError("Invalid Staff ID. Account not found or inactive.");
-            return;
-        }
+            var staff = await _staffService.GetStaffByIdAsync(staffId);
 
-        AuthenticatedStaff = staff;
-        _store.CurrentUser = staff;
-        DialogResult = DialogResult.OK;
-        Close();
+            if (staff == null || !staff.IsActive)
+            {
+                ShowError("Invalid Staff ID. Account not found or inactive.");
+                return;
+            }
+
+            AuthenticatedStaff = staff;
+            _store.CurrentUser = staff;
+
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+        catch (Exception)
+        {
+            ShowError("Unable to connect to the server. Please try again.");
+        }
     }
 
     // Cancel login dialog

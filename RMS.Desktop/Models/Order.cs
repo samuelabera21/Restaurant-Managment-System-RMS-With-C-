@@ -1,3 +1,4 @@
+
 namespace RMS.Models;
 
 /// <summary>
@@ -5,6 +6,9 @@ namespace RMS.Models;
 /// </summary>
 public class Order
 {
+    // Database ID returned by the API
+    public int Id { get; set; }
+
     public int OrderNumber { get; set; }
     public string CustomerName { get; set; } = string.Empty;
     public string WaiterName { get; set; } = "Abebe";

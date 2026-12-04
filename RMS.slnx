@@ -1,3 +1,5 @@
 <Solution>
-  <Project Path="RMS/RMS.csproj" />
+  <Project Path="RMS.Api/RMS.Api.csproj" Id="797e08db-6f6e-40b9-843e-80b13d0c4b2b" />
+  <Project Path="RMS.Data/RMS.Data.csproj" Id="8551682e-668a-4e07-b842-6deadd20869c" />
+  <Project Path="RMS.Desktop/RMS.Desktop.csproj" />
 </Solution>
