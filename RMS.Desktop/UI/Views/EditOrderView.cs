@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using RMS.Common;
+using RMS.DTOs;
 using RMS.Models;
 using RMS.Services;
 using RMS.UI.Dialogs;
@@ -15,8 +17,8 @@ namespace RMS.UI.Views;
 // Edit order screen: modify active order customer, table, and items
 public partial class EditOrderView : BaseView, INavigationAware
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
-    private readonly OrderService _orderService = new();
+    private readonly OrderApiService _orderApiService = new();
+    private readonly MenuService _menuService = new();
 
     private Order? _originalOrder;
     private readonly List<OrderItem> _editItems = new();
@@ -34,31 +36,43 @@ public partial class EditOrderView : BaseView, INavigationAware
         base.OnNavigatedTo(parameter);
         if (DesignMode) return;
 
-        int orderNum = parameter is int num ? num : 101;
-        PopulateAvailableMenuItems();
-        _originalOrder = _store.FindOrderByNumber(orderNum) ?? _store.Orders.FirstOrDefault();
-        LoadOrderForEditing(_originalOrder);
+        if (parameter is int orderId && orderId > 0)
+        {
+            _ = LoadOrderDataAsync(orderId);
+        }
     }
 
-    // Load available menu items into dropdown
-    private void PopulateAvailableMenuItems()
+    // Fetch available menu items and target order from API
+    private async Task LoadOrderDataAsync(int orderId)
     {
-        cboMenuItems.Items.Clear();
-        foreach (var item in _store.MenuItems.Where(m => m.IsAvailable)) cboMenuItems.Items.Add(item);
-        if (cboMenuItems.Items.Count > 0) cboMenuItems.SelectedIndex = 0;
+        try
+        {
+            var available = await _menuService.GetAvailableMenuItemsAsync();
+            cboMenuItems.Items.Clear();
+            foreach (var item in available) cboMenuItems.Items.Add(item);
+            if (cboMenuItems.Items.Count > 0) cboMenuItems.SelectedIndex = 0;
+
+            _originalOrder = await _orderApiService.GetOrderByIdAsync(orderId);
+            LoadOrderForEditing(_originalOrder);
+        }
+        catch (Exception)
+        {
+            MessageBox.Show("Unable to load order for editing. Please check the API connection.",
+                "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     // Populate form with existing order data
     private void LoadOrderForEditing(Order? order)
     {
-        if (order == null) return;
+        if (order == null || IsDisposed || Disposing) return;
 
         _hasUnsavedChanges = false;
         _isOrderCompleted = order.Status == OrderStatus.Completed || order.Status == OrderStatus.Cancelled;
 
         lblOrderNumberBadge.Text = order.CanEdit ? order.OrderNumber.ToString() : $"{order.OrderNumber} (Locked)";
         txtCustomerName.Text = order.CustomerName;
-        numTableNumber.Value = order.TableNumber;
+        numTableNumber.Value = Math.Clamp(order.TableNumber, (int)numTableNumber.Minimum, (int)numTableNumber.Maximum);
         lblSubheaderContext.Text = $"Order {order.OrderNumber} - {order.CustomerName} • Table {order.TableNumber} • {(order.CanEdit ? "Existing order" : "Read-only order")}";
 
         UpdateStatusBadge(order.Status);
@@ -142,25 +156,56 @@ public partial class EditOrderView : BaseView, INavigationAware
         }
     }
 
-    // Validate and save updated order details
-    private void SaveChanges()
+    // Validate and save updated order details through the API
+    private async Task SaveChangesAsync()
     {
         if (_originalOrder == null || _isOrderCompleted) return;
 
         string custName = txtCustomerName.Text.Trim();
         int tableNum = (int)numTableNumber.Value;
 
-        if (!_orderService.ValidateOrder(custName, tableNum, _editItems, out _))
+        lblCustomerNameError.Visible = string.IsNullOrWhiteSpace(custName);
+        lblTableNumberError.Visible = tableNum <= 0;
+
+        if (string.IsNullOrWhiteSpace(custName) || tableNum <= 0 || _editItems.Count == 0)
         {
-            lblCustomerNameError.Visible = string.IsNullOrWhiteSpace(custName);
-            lblTableNumberError.Visible = tableNum <= 0;
+            if (_editItems.Count == 0)
+            {
+                MessageBox.Show("Add at least one item before saving changes.",
+                    "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
             return;
         }
 
-        _orderService.UpdateOrder(_originalOrder.OrderNumber, custName, tableNum, _editItems);
-        _hasUnsavedChanges = false;
-        lblSubheaderContext.Text = $"Order {_originalOrder.OrderNumber} - {custName} • Table {tableNum} • All changes saved";
-        btnBackToDetails.Visible = true;
+        btnSaveChanges.Enabled = false;
+
+        try
+        {
+            var request = new UpdateOrderRequestDto
+            {
+                CustomerName = custName,
+                TableNumber = tableNum,
+                Items = _editItems.Select(item => new CreateOrderItemRequestDto
+                {
+                    MenuItemId = item.MenuItemId,
+                    Quantity = item.Quantity
+                }).ToList()
+            };
+
+            await _orderApiService.UpdateOrderAsync(_originalOrder.Id, request);
+            _hasUnsavedChanges = false;
+            lblSubheaderContext.Text = $"Order {_originalOrder.OrderNumber} - {custName} • Table {tableNum} • All changes saved";
+            btnBackToDetails.Visible = true;
+        }
+        catch (Exception)
+        {
+            MessageBox.Show("Unable to save order changes. Please check the API connection.",
+                "Save Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            btnSaveChanges.Enabled = !_isOrderCompleted;
+        }
     }
 
     // Revert changes or navigate back to details
@@ -176,7 +221,7 @@ public partial class EditOrderView : BaseView, INavigationAware
         }
         else if (_originalOrder != null)
         {
-            Navigate(ViewType.OrderDetails, _originalOrder.OrderNumber);
+            Navigate(ViewType.OrderDetails, _originalOrder.Id);
         }
     }
 
@@ -209,7 +254,7 @@ public partial class EditOrderView : BaseView, INavigationAware
     // Save changes button click
     private void btnSaveChanges_Click(object sender, EventArgs e)
     {
-        SaveChanges();
+        _ = SaveChangesAsync();
     }
 
     // Cancel changes button click
@@ -221,6 +266,6 @@ public partial class EditOrderView : BaseView, INavigationAware
     // Return to order details button click
     private void btnBackToDetails_Click(object sender, EventArgs e)
     {
-        if (_originalOrder != null) Navigate(ViewType.OrderDetails, _originalOrder.OrderNumber);
+        if (_originalOrder != null) Navigate(ViewType.OrderDetails, _originalOrder.Id);
     }
 }
