@@ -1,6 +1,7 @@
 using System;
-using System.Drawing;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using RMS.Common;
 using RMS.Models;
@@ -12,7 +13,8 @@ namespace RMS.UI.Views;
 // Reports screen: order activity summary, KPI metrics, and breakdown table
 public partial class ReportsView : BaseView, INavigationAware
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
+    private readonly OrderApiService _orderApiService = new();
+    private List<Order> _orders = new();
 
     public ReportsView() : base()
     {
@@ -22,12 +24,6 @@ public partial class ReportsView : BaseView, INavigationAware
         {
             cboDateFilter.SelectedIndex = 0;
             cboStatusFilter.SelectedIndex = 0;
-
-            // Auto reload when orders change
-            _store.OnOrdersChanged += () =>
-            {
-                if (IsHandleCreated) BeginInvoke(RefreshReports);
-            };
         }
     }
 
@@ -35,7 +31,24 @@ public partial class ReportsView : BaseView, INavigationAware
     public override void OnNavigatedTo(object? parameter = null)
     {
         base.OnNavigatedTo(parameter);
-        RefreshReports();
+        if (DesignMode) return;
+
+        _ = LoadReportsAsync();
+    }
+
+    // Fetch orders from API and refresh report
+    private async Task LoadReportsAsync()
+    {
+        try
+        {
+            _orders = await _orderApiService.GetOrdersAsync();
+            RefreshReports();
+        }
+        catch (Exception)
+        {
+            MessageBox.Show("Unable to load report data. Please check the API connection.",
+                "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     // Filter orders and refresh summary KPIs and breakdown table
@@ -55,7 +68,7 @@ public partial class ReportsView : BaseView, INavigationAware
             _ => null
         };
 
-        var allOrders = _store.Orders
+        var allOrders = _orders
             .Where(o => o.Status != OrderStatus.Cancelled && (!isTodayOnly || o.CreatedAt.Date == today))
             .ToList();
 
@@ -115,7 +128,7 @@ public partial class ReportsView : BaseView, INavigationAware
     {
         if (e.RowIndex >= 0 && dgvSummary.Rows[e.RowIndex].Tag is Order order)
         {
-            Navigate(ViewType.OrderDetails, order.OrderNumber);
+            Navigate(ViewType.OrderDetails, order.Id);
         }
     }
 }
