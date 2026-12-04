@@ -10,7 +10,6 @@ namespace RMS.UI.Dialogs;
 // Login dialog: authenticates staff member through the API
 public partial class LoginDialog : Form
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
     private readonly StaffService _staffService = new();
 
     public StaffMember? AuthenticatedStaff { get; private set; }
@@ -42,7 +41,7 @@ public partial class LoginDialog : Form
             }
 
             AuthenticatedStaff = staff;
-            _store.CurrentUser = staff;
+            ApiClient.CurrentUser = staff;
 
             DialogResult = DialogResult.OK;
             Close();

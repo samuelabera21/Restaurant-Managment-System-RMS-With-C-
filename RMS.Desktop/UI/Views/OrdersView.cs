@@ -1,7 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
-using System.Drawing;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using RMS.Common;
 using RMS.Models;
@@ -14,8 +15,8 @@ namespace RMS.UI.Views;
 // Orders screen: view, search, advance status, and cancel orders
 public partial class OrdersView : BaseView
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
-    private readonly OrderService _orderService = new();
+    private readonly OrderApiService _orderApiService = new();
+    private List<Order> _orders = new();
 
     public OrdersView()
     {
@@ -25,25 +26,28 @@ public partial class OrdersView : BaseView
 
         dgvOrders.CellDoubleClick += dgvOrders_CellDoubleClick;
         cboStatus.SelectedIndex = 0;
-
-        // Auto reload when orders change
-        _store.OnOrdersChanged += () =>
-        {
-            if (!IsDisposed && !Disposing)
-            {
-                if (InvokeRequired) Invoke(ApplyFilters);
-                else ApplyFilters();
-            }
-        };
-
-        ApplyFilters();
     }
 
     // Called when navigated to this view
     public override void OnNavigatedTo(object? parameter = null)
     {
         base.OnNavigatedTo(parameter);
-        ApplyFilters();
+        _ = LoadOrdersAsync();
+    }
+
+    // Fetch all orders from the API
+    private async Task LoadOrdersAsync()
+    {
+        try
+        {
+            _orders = await _orderApiService.GetOrdersAsync();
+            ApplyFilters();
+        }
+        catch (Exception)
+        {
+            MessageBox.Show("Unable to load orders. Please check the API connection.",
+                "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     // Filter orders and populate DataGridView
@@ -59,7 +63,14 @@ public partial class OrdersView : BaseView
             statusFilter = parsedStatus;
         }
 
-        var filteredList = _orderService.FilterOrders(query, statusFilter).ToList();
+        var filteredList = _orders
+            .Where(o => (!statusFilter.HasValue || o.Status == statusFilter.Value) &&
+                        (string.IsNullOrEmpty(query) ||
+                         o.OrderNumber.ToString().Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                         o.CustomerName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                         o.TableNumber.ToString().Equals(query, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(o => o.OrderNumber)
+            .ToList();
 
         dgvOrders.Rows.Clear();
         foreach (var order in filteredList)
@@ -85,7 +96,7 @@ public partial class OrdersView : BaseView
         var order = GetSelectedOrder();
         btnViewDetails.Enabled = order != null;
         btnEditOrder.Enabled = order?.CanEdit == true;
-        btnChangeStatus.Enabled = order != null && _orderService.CanAdvanceStatus(order.Status, out _);
+        btnChangeStatus.Enabled = order != null && OrderApiService.CanAdvanceStatus(order.Status, out _);
         btnCancelOrder.Enabled = order?.CanCancel == true;
     }
 
@@ -134,23 +145,23 @@ public partial class OrdersView : BaseView
     private void btnViewDetails_Click(object sender, EventArgs e)
     {
         var order = GetSelectedOrder();
-        if (order != null) Navigate(ViewType.OrderDetails, order.OrderNumber);
+        if (order != null) Navigate(ViewType.OrderDetails, order.Id);
     }
 
     // Edit pending order
     private void btnEditOrder_Click(object sender, EventArgs e)
     {
         var order = GetSelectedOrder();
-        if (order != null && order.CanEdit) Navigate(ViewType.EditOrder, order.OrderNumber);
+        if (order != null && order.CanEdit) Navigate(ViewType.EditOrder, order.Id);
     }
 
     // Advance order to next status
-    private void btnChangeStatus_Click(object sender, EventArgs e)
+    private async void btnChangeStatus_Click(object sender, EventArgs e)
     {
         var order = GetSelectedOrder();
         if (order == null) return;
 
-        if (!_orderService.CanAdvanceStatus(order.Status, out var nextStatus) || nextStatus == null)
+        if (!OrderApiService.CanAdvanceStatus(order.Status, out var nextStatus) || nextStatus == null)
         {
             MessageBox.Show($"Order {order.OrderNumber} is already '{order.Status}' and cannot advance further.",
                 "Status Limit", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -160,13 +171,21 @@ public partial class OrdersView : BaseView
         using var dlg = new ChangeStatusDialog(order, nextStatus.Value);
         if (dlg.ShowDialog(this) == DialogResult.OK && dlg.IsConfirmed)
         {
-            _orderService.AdvanceOrderStatus(order.OrderNumber);
-            ApplyFilters();
+            try
+            {
+                await _orderApiService.UpdateOrderStatusAsync(order.Id, nextStatus.Value);
+                await LoadOrdersAsync();
+            }
+            catch (Exception)
+            {
+                MessageBox.Show("Unable to update order status. Please check the API connection.",
+                    "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 
     // Cancel order with confirmation prompt
-    private void btnCancelOrder_Click(object sender, EventArgs e)
+    private async void btnCancelOrder_Click(object sender, EventArgs e)
     {
         var order = GetSelectedOrder();
         if (order == null || !order.CanCancel) return;
@@ -174,8 +193,16 @@ public partial class OrdersView : BaseView
         string message = $"Are you sure you want to cancel Order {order.OrderNumber}?\n{order.CustomerName} • Table {order.TableNumber}";
         if (ConfirmationDialog.Confirm(this, "Cancel Order?", "Cancel Order?", message, "Yes, Cancel Order", isDanger: true))
         {
-            _orderService.CancelOrder(order.OrderNumber);
-            ApplyFilters();
+            try
+            {
+                await _orderApiService.UpdateOrderStatusAsync(order.Id, OrderStatus.Cancelled);
+                await LoadOrdersAsync();
+            }
+            catch (Exception)
+            {
+                MessageBox.Show("Unable to cancel order. Please check the API connection.",
+                    "Cancel Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 }

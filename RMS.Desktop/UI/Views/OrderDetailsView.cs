@@ -1,6 +1,5 @@
 using System;
-using System.Drawing;
-using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using RMS.Common;
 using RMS.Models;
@@ -13,8 +12,7 @@ namespace RMS.UI.Views;
 // Order details screen: displays line items, prices, and status actions
 public partial class OrderDetailsView : BaseView, INavigationAware
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
-    private readonly OrderService _orderService = new();
+    private readonly OrderApiService _orderApiService = new();
     private Order? _currentOrder;
 
     public OrderDetailsView() : base()
@@ -28,15 +26,31 @@ public partial class OrderDetailsView : BaseView, INavigationAware
         base.OnNavigatedTo(parameter);
         if (DesignMode) return;
 
-        int orderNum = parameter is int num ? num : 101;
-        _currentOrder = _store.FindOrderByNumber(orderNum) ?? _store.Orders.FirstOrDefault();
-        DisplayOrder(_currentOrder);
+        if (parameter is int orderId && orderId > 0)
+        {
+            _ = LoadOrderAsync(orderId);
+        }
+    }
+
+    // Fetch order details from the API
+    private async Task LoadOrderAsync(int orderId)
+    {
+        try
+        {
+            _currentOrder = await _orderApiService.GetOrderByIdAsync(orderId);
+            DisplayOrder(_currentOrder);
+        }
+        catch (Exception)
+        {
+            MessageBox.Show("Unable to load order details. Please check the API connection.",
+                "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     // Populate order header, item grid, and action button states
     private void DisplayOrder(Order? order)
     {
-        if (order == null) return;
+        if (order == null || IsDisposed || Disposing) return;
 
         lblOrderHeading.Text = $"Order {order.OrderNumber} Information - Server: {order.WaiterName}";
         lblOrderNum.Text = order.OrderNumber.ToString();
@@ -77,19 +91,27 @@ public partial class OrderDetailsView : BaseView, INavigationAware
     // Edit current order
     private void btnEditOrder_Click(object sender, EventArgs e)
     {
-        if (_currentOrder?.CanEdit == true) Navigate(ViewType.EditOrder, _currentOrder.OrderNumber);
+        if (_currentOrder?.CanEdit == true) Navigate(ViewType.EditOrder, _currentOrder.Id);
     }
 
     // Cancel current order with confirmation dialog
-    private void btnCancelOrder_Click(object sender, EventArgs e)
+    private async void btnCancelOrder_Click(object sender, EventArgs e)
     {
         if (_currentOrder == null || !_currentOrder.CanCancel) return;
 
         string message = $"Are you sure you want to cancel Order {_currentOrder.OrderNumber}?\n{_currentOrder.CustomerName} • Table {_currentOrder.TableNumber}";
         if (ConfirmationDialog.Confirm(this, "Cancel Order?", "Cancel Order?", message, "Yes, Cancel Order", isDanger: true))
         {
-            _orderService.CancelOrder(_currentOrder.OrderNumber);
-            DisplayOrder(_currentOrder);
+            try
+            {
+                await _orderApiService.UpdateOrderStatusAsync(_currentOrder.Id, OrderStatus.Cancelled);
+                await LoadOrderAsync(_currentOrder.Id);
+            }
+            catch (Exception)
+            {
+                MessageBox.Show("Unable to cancel order. Please check the API connection.",
+                    "Cancel Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 }

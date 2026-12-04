@@ -1,7 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
-using System.Drawing;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using RMS.Common;
 using RMS.Models;
@@ -13,7 +14,7 @@ namespace RMS.UI.Views;
 // Dashboard screen: overview KPIs and recent orders table
 public partial class DashboardView : BaseView
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
+    private readonly OrderApiService _orderApiService = new();
 
     public DashboardView()
     {
@@ -22,42 +23,47 @@ public partial class DashboardView : BaseView
         if (DesignMode || LicenseManager.UsageMode == LicenseUsageMode.Designtime) return;
 
         dgvRecentOrders.CellDoubleClick += dgvRecentOrders_CellDoubleClick;
-
-        // Auto reload when orders change
-        _store.OnOrdersChanged += () =>
-        {
-            if (!IsDisposed && !Disposing)
-            {
-                if (InvokeRequired) Invoke(RefreshDashboard);
-                else RefreshDashboard();
-            }
-        };
     }
 
     // Refresh KPIs and recent orders when navigated to this view
     public override void OnNavigatedTo(object? parameter = null)
     {
         base.OnNavigatedTo(parameter);
-        btnNewOrder.Visible = _store.CurrentUser?.Role != "Manager";
-        RefreshDashboard();
+        btnNewOrder.Visible = ApiClient.CurrentUser?.Role != "Manager";
+        _ = LoadDashboardAsync();
+    }
+
+    // Fetch orders from API and update KPIs and recent orders table
+    private async Task LoadDashboardAsync()
+    {
+        try
+        {
+            var orders = await _orderApiService.GetOrdersAsync();
+            RefreshDashboard(orders);
+        }
+        catch (Exception)
+        {
+            MessageBox.Show("Unable to load dashboard data. Please check the API connection.",
+                "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     // Update KPI numbers and populate recent orders table
-    private void RefreshDashboard()
+    private void RefreshDashboard(List<Order> orders)
     {
         if (IsDisposed || Disposing) return;
 
-        // 1. Update KPI overview statistics
-        lblTotalCount.Text = _store.ActiveTotalOrdersCount.ToString();
-        lblPendingCount.Text = _store.PendingOrdersCount.ToString();
-        lblPreparingCount.Text = _store.PreparingOrdersCount.ToString();
-        lblReadyCount.Text = _store.ReadyOrdersCount.ToString();
-        lblCompletedCount.Text = _store.CompletedOrdersCount.ToString();
-        lblCompletedValue.Text = $"{_store.CompletedOrdersValue:N0} ETB";
+        var activeOrders = orders.Where(o => o.Status != OrderStatus.Cancelled).ToList();
 
-        // 2. Populate top 5 recent orders into DataGridView
+        lblTotalCount.Text = activeOrders.Count.ToString();
+        lblPendingCount.Text = activeOrders.Count(o => o.Status == OrderStatus.Pending).ToString();
+        lblPreparingCount.Text = activeOrders.Count(o => o.Status == OrderStatus.Preparing).ToString();
+        lblReadyCount.Text = activeOrders.Count(o => o.Status == OrderStatus.Ready).ToString();
+        lblCompletedCount.Text = activeOrders.Count(o => o.Status == OrderStatus.Completed).ToString();
+        lblCompletedValue.Text = $"{activeOrders.Where(o => o.Status == OrderStatus.Completed).Sum(o => o.Total):N0} ETB";
+
         dgvRecentOrders.Rows.Clear();
-        foreach (var order in _store.Orders.Take(5))
+        foreach (var order in orders.Take(5))
         {
             dgvRecentOrders.Rows.Add(
                 order.OrderNumber.ToString(),
@@ -89,6 +95,5 @@ public partial class DashboardView : BaseView
 
     private void pnlKpiTotal_Paint(object sender, PaintEventArgs e)
     {
-
     }
 }

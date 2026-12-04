@@ -1,4 +1,4 @@
-﻿
+
 using Microsoft.EntityFrameworkCore;
 using RMS.Api.DTOs;
 using RMS.Data;
@@ -112,6 +112,58 @@ public class OrderService
 
         await _context.SaveChangesAsync();
 
+        return true;
+    }
+
+    public async Task<bool> UpdateAsync(int id, UpdateOrderDto dto)
+    {
+        var order = await _context.Orders
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == id);
+
+        if (order == null ||
+            order.Status == OrderStatus.Completed ||
+            order.Status == OrderStatus.Cancelled)
+        {
+            return false;
+        }
+
+        var existingMenuItemIds = order.Items
+            .Select(i => i.MenuItemId)
+            .ToHashSet();
+
+        var menuItemIds = dto.Items
+            .Select(i => i.MenuItemId)
+            .Distinct()
+            .ToList();
+
+        var menuItems = await _context.MenuItems
+            .Where(m => menuItemIds.Contains(m.Id) &&
+                        (m.IsAvailable || existingMenuItemIds.Contains(m.Id)))
+            .ToListAsync();
+
+        if (menuItems.Count != menuItemIds.Count)
+            return false;
+
+        order.CustomerName = dto.CustomerName.Trim();
+        order.TableNumber = dto.TableNumber;
+
+        _context.OrderItems.RemoveRange(order.Items);
+        order.Items.Clear();
+
+        foreach (var requestedItem in dto.Items)
+        {
+            var menuItem = menuItems.First(m => m.Id == requestedItem.MenuItemId);
+            order.Items.Add(new OrderItem
+            {
+                MenuItemId = menuItem.Id,
+                ItemName = menuItem.Name,
+                UnitPrice = menuItem.Price,
+                Quantity = requestedItem.Quantity
+            });
+        }
+
+        await _context.SaveChangesAsync();
         return true;
     }
 
