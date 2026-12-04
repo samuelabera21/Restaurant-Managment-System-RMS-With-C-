@@ -1,10 +1,13 @@
-﻿
+
 using System.Net.Http.Json;
+using RMS.Models;
 
 namespace RMS.Services;
 
 public static class ApiClient
 {
+    public static StaffMember? CurrentUser { get; set; }
+
     private static readonly HttpClient _httpClient = new()
     {
         BaseAddress = new Uri("https://localhost:7291/")

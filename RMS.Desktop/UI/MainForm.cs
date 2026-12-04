@@ -10,7 +10,6 @@ namespace RMS.UI;
 // Main window: sidebar navigation and view container
 public partial class MainForm : Form
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
     private readonly Dictionary<ViewType, BaseView> _views = new();
     private readonly Dictionary<ViewType, Button> _navButtons = new();
 
@@ -51,24 +50,24 @@ public partial class MainForm : Form
     // Ensure staff member is logged in
     private void EnsureUserLoggedIn()
     {
-        if (_store.CurrentUser == null)
+        if (ApiClient.CurrentUser == null)
             PerformSignOut();
         else
-            ApplyRoleLayout(_store.CurrentUser);
+            ApplyRoleLayout(ApiClient.CurrentUser);
     }
 
     // Sign out user and show login form
     private void PerformSignOut()
     {
-        _store.CurrentUser = null;
+        ApiClient.CurrentUser = null;
         pnlContentHost.Controls.Clear();
         Hide();
         //call the login form here
         using var login = new LoginDialog();
-        if (login.ShowDialog() == DialogResult.OK && _store.CurrentUser != null)
+        if (login.ShowDialog() == DialogResult.OK && ApiClient.CurrentUser != null)
         {
             Show();
-            ApplyRoleLayout(_store.CurrentUser);
+            ApplyRoleLayout(ApiClient.CurrentUser);
         }
         else
         {
@@ -121,7 +120,7 @@ public partial class MainForm : Form
     {
         // Restrict admin views to Manager
         if ((targetView == ViewType.MenuManagement || targetView == ViewType.StaffManagement || targetView == ViewType.Reports)
-            && _store.CurrentUser?.Role != "Manager")
+            && ApiClient.CurrentUser?.Role != "Manager")
         {
             MessageBox.Show("This section is restricted to Restaurant Managers.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
