@@ -19,7 +19,6 @@ namespace RMS.UI.Views;
 // Order creation screen: handles table selection, customer name, items, and total calculation
 public partial class NewOrderView : BaseView
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
     private readonly OrderApiService _orderApiService = new();
     private readonly MenuService _menuService = new();
     private readonly List<OrderItem> _lineItems = new();
@@ -80,7 +79,7 @@ public partial class NewOrderView : BaseView
     // Update order number and timestamp displays
     private void UpdateOrderNumberBadge()
     {
-        txtOrderNumber.Text = _store.PeekNextOrderNumber().ToString();
+        txtOrderNumber.Text = "Auto";
         txtOrderDateTime.Text = DateTime.Now.ToString("dd MMM yyyy, h:mm tt");
     }
 
@@ -258,7 +257,7 @@ public partial class NewOrderView : BaseView
             return;
         }
 
-        var currentStaff = _store.CurrentUser;
+        var currentStaff = ApiClient.CurrentUser;
 
         if (currentStaff == null)
         {
@@ -319,7 +318,7 @@ public partial class NewOrderView : BaseView
                 this,
                 "New Order",
                 "Discard unsaved order?",
-                $"Your unsaved changes to Order {_store.PeekNextOrderNumber()} will be lost.",
+                $"Your unsaved changes to this new order will be lost.",
                 "Discard Order"))
             {
                 ResetForm();
@@ -340,7 +339,7 @@ public partial class NewOrderView : BaseView
                 this,
                 "New Order",
                 "Discard unsaved order?",
-                $"Your unsaved changes to Order {_store.PeekNextOrderNumber()} will be lost.",
+                $"Your unsaved changes to this new order will be lost.",
                 "Discard Order"))
             {
                 ResetForm();

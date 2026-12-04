@@ -1,4 +1,4 @@
-﻿
+
 using Microsoft.AspNetCore.Mvc;
 using RMS.Api.DTOs;
 using RMS.Api.Services;
@@ -52,6 +52,20 @@ public class OrderController : ControllerBase
             nameof(GetById),
             new { id = order.Id },
             order);
+    }
+
+    // PUT: api/order/1
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> Update(
+        int id,
+        UpdateOrderDto dto)
+    {
+        var updated = await _orderService.UpdateAsync(id, dto);
+
+        if (!updated)
+            return BadRequest("Order cannot be edited or menu items are invalid.");
+
+        return NoContent();
     }
 
     // PATCH: api/order/1/status

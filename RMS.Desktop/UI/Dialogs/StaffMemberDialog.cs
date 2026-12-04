@@ -2,14 +2,12 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 using RMS.Models;
-using RMS.Services;
 
 namespace RMS.UI.Dialogs;
 
 // Dialog for adding or editing a waiter record
 public partial class StaffMemberDialog : Form
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
     private readonly StaffMember? _existingStaff;
 
     public StaffMember? ResultStaff { get; private set; }
@@ -33,7 +31,7 @@ public partial class StaffMemberDialog : Form
         else
         {
             lblDialogTitle.Text = "Add New Waiter";
-            txtStaffId.Text = _store.PeekNextStaffId().ToString();
+            txtStaffId.Text = "Auto-assigned";
             cboShift.SelectedIndex = 0;
         }
     }
@@ -61,7 +59,7 @@ public partial class StaffMemberDialog : Form
         }
         else
         {
-            ResultStaff = new StaffMember(_store.PeekNextStaffId(), name, "Waiter", shift, true);
+            ResultStaff = new StaffMember(0, name, "Waiter", shift, true);
         }
 
         DialogResult = DialogResult.OK;

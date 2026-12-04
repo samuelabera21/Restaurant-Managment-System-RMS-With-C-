@@ -1,7 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
-using System.Drawing;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using RMS.Common;
 using RMS.Models;
@@ -14,22 +15,36 @@ namespace RMS.UI.Views;
 // Staff management screen: manage waiters, shifts, and active status
 public partial class StaffManagementView : BaseView, INavigationAware
 {
-    private readonly RestaurantStore _store = RestaurantStore.Instance;
+    private readonly StaffService _staffService = new();
+    private List<StaffMember> _staffMembers = new();
 
     public StaffManagementView() : base()
     {
         InitializeComponent();
-
-        if (DesignMode || LicenseManager.UsageMode == LicenseUsageMode.Designtime) return;
-
-        _store.OnStaffChanged += RefreshStaffGrid;
     }
 
     // Reload grid when navigating to this view
     public override void OnNavigatedTo(object? parameter = null)
     {
         base.OnNavigatedTo(parameter);
-        RefreshStaffGrid();
+        if (DesignMode || LicenseManager.UsageMode == LicenseUsageMode.Designtime) return;
+
+        _ = LoadStaffAsync();
+    }
+
+    // Fetch all staff members from the API
+    private async Task LoadStaffAsync()
+    {
+        try
+        {
+            _staffMembers = await _staffService.GetAllStaffAsync();
+            RefreshStaffGrid();
+        }
+        catch (Exception)
+        {
+            MessageBox.Show("Unable to load staff list. Please check the API connection.",
+                "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     // Populate DataGridView with filtered staff members
@@ -38,7 +53,7 @@ public partial class StaffManagementView : BaseView, INavigationAware
         if (DesignMode || Disposing || IsDisposed || dgvStaff.IsDisposed) return;
 
         string query = txtSearch.Text.Trim();
-        var staffList = _store.StaffMembers
+        var staffList = _staffMembers
             .Where(s => string.IsNullOrEmpty(query) ||
                         s.FullName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                         s.Id.ToString().Contains(query) ||
@@ -48,7 +63,12 @@ public partial class StaffManagementView : BaseView, INavigationAware
         dgvStaff.Rows.Clear();
         foreach (var staff in staffList)
         {
-            int row = dgvStaff.Rows.Add(staff.Id.ToString(), staff.FullName, staff.Role, staff.Shift, staff.IsActive ? "Active" : "Inactive");
+            int row = dgvStaff.Rows.Add(
+                staff.Id.ToString(),
+                staff.FullName,
+                staff.Role,
+                staff.Shift,
+                staff.IsActive ? "Active" : "Inactive");
             dgvStaff.Rows[row].Tag = staff;
         }
 
@@ -75,28 +95,36 @@ public partial class StaffManagementView : BaseView, INavigationAware
     // Double click row to edit
     private void dgvStaff_CellDoubleClick(object? sender, DataGridViewCellEventArgs e)
     {
-        if (e.RowIndex >= 0) EditSelectedStaff();
+        if (e.RowIndex >= 0) _ = EditSelectedStaffAsync();
     }
 
     // Open dialog to register new waiter
-    private void btnAddStaff_Click(object sender, EventArgs e)
+    private async void btnAddStaff_Click(object sender, EventArgs e)
     {
         using var dialog = new StaffMemberDialog();
         if (dialog.ShowDialog(FindForm()) == DialogResult.OK && dialog.ResultStaff != null)
         {
-            _store.AddStaffMember(dialog.ResultStaff);
-            RefreshStaffGrid();
+            try
+            {
+                await _staffService.CreateStaffAsync(dialog.ResultStaff);
+                await LoadStaffAsync();
+            }
+            catch (Exception)
+            {
+                MessageBox.Show("Unable to add waiter. Please check the API connection.",
+                    "Save Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 
     // Edit staff button click
     private void btnEditStaff_Click(object sender, EventArgs e)
     {
-        EditSelectedStaff();
+        _ = EditSelectedStaffAsync();
     }
 
     // Open dialog to edit selected waiter
-    private void EditSelectedStaff()
+    private async Task EditSelectedStaffAsync()
     {
         var staff = GetSelectedStaff();
         if (staff == null || staff.Role == "Manager") return;
@@ -104,19 +132,36 @@ public partial class StaffManagementView : BaseView, INavigationAware
         using var dialog = new StaffMemberDialog(staff);
         if (dialog.ShowDialog(FindForm()) == DialogResult.OK && dialog.ResultStaff != null)
         {
-            _store.UpdateStaffMember(dialog.ResultStaff);
-            RefreshStaffGrid();
+            try
+            {
+                await _staffService.UpdateStaffAsync(dialog.ResultStaff);
+                await LoadStaffAsync();
+            }
+            catch (Exception)
+            {
+                MessageBox.Show("Unable to update waiter. Please check the API connection.",
+                    "Save Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 
     // Toggle active status for selected waiter
-    private void btnToggleStatus_Click(object sender, EventArgs e)
+    private async void btnToggleStatus_Click(object sender, EventArgs e)
     {
         var staff = GetSelectedStaff();
         if (staff == null || staff.Role == "Manager") return;
 
-        _store.SetStaffStatus(staff.Id, !staff.IsActive);
-        RefreshStaffGrid();
+        try
+        {
+            var updated = new StaffMember(staff.Id, staff.FullName, staff.Role, staff.Shift, !staff.IsActive);
+            await _staffService.UpdateStaffAsync(updated);
+            await LoadStaffAsync();
+        }
+        catch (Exception)
+        {
+            MessageBox.Show("Unable to update waiter status. Please check the API connection.",
+                "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     // Live search input change
