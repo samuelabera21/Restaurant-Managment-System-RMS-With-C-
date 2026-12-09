@@ -21,6 +21,24 @@ builder.Services.AddScoped<OrderService>();
 
 var app = builder.Build();
 
+// Seed one default Manager account on startup if none exists in the database.
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+    if (!db.StaffMembers.Any(s => s.Role == "Manager"))
+    {
+        db.StaffMembers.Add(new RMS.Data.Entities.StaffMember
+        {
+            FullName = "Manager",
+            Role = "Manager",
+            Shift = "Day Shift",
+            IsActive = true
+        });
+        db.SaveChanges();
+    }
+}
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
